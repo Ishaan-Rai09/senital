@@ -1,0 +1,87 @@
+services:
+  # ─── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: sentinel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinelpassword}
+      POSTGRES_DB: sentinel
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - sentinel-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis ────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sentinel-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redispassword}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - sentinel-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redispassword}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Gateway (Go/Gin) ─────────────────────────────────────────────────────────
+  gateway:
+    build:
+      context: ..              # sentinel/ root so Dockerfile can reach database/migrations
+      dockerfile: gateway/Dockerfile
+    container_name: sentinel-gateway
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_DSN: postgres://sentinel:${POSTGRES_PASSWORD:-sentinelpassword}@postgres:5432/sentinel?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redispassword}@redis:6379/0
+      MIGRATIONS_PATH: file:///database/migrations
+    ports:
+      - "8080:8080"
+    networks:
+      - sentinel-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── Dashboard (Next.js) ──────────────────────────────────────────────────────
+  dashboard:
+    build:
+      context: ..              # sentinel/ root so Dockerfile can reach dashboard/
+      dockerfile: dashboard/Dockerfile
+    container_name: sentinel-dashboard
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_GATEWAY_URL: http://localhost:8080
+    ports:
+      - "3000:3000"
+    networks:
+      - sentinel-net
+    depends_on:
+      - gateway
+
+# ─── Volumes & Networks ───────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  sentinel-net:
+    driver: bridge

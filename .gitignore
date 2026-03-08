@@ -1,0 +1,24 @@
+# Sentinel — Repository
+
+## Ignore sensitive and generated files.
+
+# Environment
+.env
+*.env.local
+
+# Go
+gateway/vendor/
+gateway/sentinel-gateway
+
+# CLI
+cli/sentinel-cli/sentinel
+cli/sentinel-cli/sentinel.exe
+
+# Node
+dashboard/node_modules/
+dashboard/.next/
+dashboard/out/
+
+# OS
+.DS_Store
+Thumbs.db
